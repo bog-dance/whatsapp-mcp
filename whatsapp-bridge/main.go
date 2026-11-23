@@ -778,6 +778,10 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 
 	// Start the server
 	serverAddr := fmt.Sprintf(":%d", port)
+	// a server copy (jkt) listens on localhost only: the API sends messages as Bobo
+	if addr := os.Getenv("WA_BRIDGE_ADDR"); addr != "" {
+		serverAddr = addr
+	}
 	fmt.Printf("Starting REST API server on %s...\n", serverAddr)
 
 	// Run server in a goroutine so it doesn't block
