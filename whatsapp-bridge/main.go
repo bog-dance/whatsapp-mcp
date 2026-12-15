@@ -748,6 +748,54 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 		writeJSONResult(w, true, msg)
 	})
 
+	// Handler for deleting a whole chat on our own devices. The caller gives the chat's last message,
+	// because messages sent through this bridge are not stored locally.
+	http.HandleFunc("/api/delete-chat", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			Chat      string `json:"chat"`
+			ID        string `json:"id"`
+			FromMe    bool   `json:"from_me"`
+			Timestamp int64  `json:"timestamp"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Chat == "" || req.ID == "" || req.Timestamp == 0 {
+			http.Error(w, "chat, id and timestamp of its last message are required", http.StatusBadRequest)
+			return
+		}
+		jid, err := resolveRecipientJID(req.Chat)
+		if err != nil {
+			writeJSONResult(w, false, fmt.Sprintf("Error parsing JID: %v", err))
+			return
+		}
+		if jid.Server == types.GroupServer {
+			writeJSONResult(w, false, "Group chats are not supported")
+			return
+		}
+		if !client.IsConnected() {
+			writeJSONResult(w, false, "Not connected to WhatsApp")
+			return
+		}
+		key := &waCommon.MessageKey{RemoteJID: proto.String(jid.String()), FromMe: proto.Bool(req.FromMe), ID: proto.String(req.ID)}
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+		if err := client.SendAppState(ctx, appstate.BuildDeleteChat(jid, time.Unix(req.Timestamp, 0), key, true)); err != nil {
+			fmt.Println("Delete chat failed", jid, err)
+			writeJSONResult(w, false, fmt.Sprintf("Failed to delete chat: %v", err))
+			return
+		}
+		for _, q := range []string{"DELETE FROM messages WHERE chat_jid = ?", "DELETE FROM chats WHERE jid = ?"} {
+			if _, err := messageStore.db.Exec(q, jid.String()); err != nil {
+				fmt.Println("Delete chat: local rows left", jid, err)
+			}
+		}
+		msg := fmt.Sprintf("Deleted chat %s", jid)
+		fmt.Println(msg)
+		writeJSONResult(w, true, msg)
+	})
+
 	// Handler for "delete for me": removes single messages on our own devices only, the other side keeps them.
 	// The caller gives from_me and timestamp, because messages sent through this bridge are not stored locally.
 	http.HandleFunc("/api/delete-for-me", func(w http.ResponseWriter, r *http.Request) {
