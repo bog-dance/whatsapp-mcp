@@ -27,6 +27,7 @@ import (
 	"go.mau.fi/whatsmeow/appstate"
 	waProto "go.mau.fi/whatsmeow/binary/proto"
 	"go.mau.fi/whatsmeow/proto/waCommon"
+	"go.mau.fi/whatsmeow/proto/waSyncAction"
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
@@ -743,6 +744,76 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 			action = "Unarchived"
 		}
 		msg := fmt.Sprintf("%s %s (last message key: %t)", action, jid, lastKey != nil)
+		fmt.Println(msg)
+		writeJSONResult(w, true, msg)
+	})
+
+	// Handler for "delete for me": removes single messages on our own devices only, the other side keeps them.
+	// The caller gives from_me and timestamp, because messages sent through this bridge are not stored locally.
+	http.HandleFunc("/api/delete-for-me", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			Chat     string `json:"chat"`
+			Messages []struct {
+				ID        string `json:"id"`
+				FromMe    bool   `json:"from_me"`
+				Timestamp int64  `json:"timestamp"`
+			} `json:"messages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Chat == "" || len(req.Messages) == 0 {
+			http.Error(w, "chat and messages are required", http.StatusBadRequest)
+			return
+		}
+		jid, err := resolveRecipientJID(req.Chat)
+		if err != nil {
+			writeJSONResult(w, false, fmt.Sprintf("Error parsing JID: %v", err))
+			return
+		}
+		if jid.Server == types.GroupServer {
+			writeJSONResult(w, false, "Group chats are not supported")
+			return
+		}
+		if !client.IsConnected() {
+			writeJSONResult(w, false, "Not connected to WhatsApp")
+			return
+		}
+		patch := appstate.PatchInfo{Type: appstate.WAPatchRegularHigh}
+		for _, m := range req.Messages {
+			if m.ID == "" || m.Timestamp == 0 {
+				writeJSONResult(w, false, "Every message needs id and timestamp")
+				return
+			}
+			fromMe := "0"
+			if m.FromMe {
+				fromMe = "1"
+			}
+			patch.Mutations = append(patch.Mutations, appstate.MutationInfo{
+				Index:   []string{appstate.IndexDeleteMessageForMe, jid.String(), m.ID, fromMe, "0"},
+				Version: 3,
+				Value: &waSyncAction.SyncActionValue{
+					DeleteMessageForMeAction: &waSyncAction.DeleteMessageForMeAction{
+						DeleteMedia:      proto.Bool(true),
+						MessageTimestamp: proto.Int64(m.Timestamp),
+					},
+				},
+			})
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+		if err := client.SendAppState(ctx, patch); err != nil {
+			fmt.Println("Delete for me failed", jid, err)
+			writeJSONResult(w, false, fmt.Sprintf("Failed to delete: %v", err))
+			return
+		}
+		for _, m := range req.Messages {
+			if _, err := messageStore.db.Exec("DELETE FROM messages WHERE id = ? AND chat_jid = ?", m.ID, jid.String()); err != nil {
+				fmt.Println("Delete for me: local row left", m.ID, err)
+			}
+		}
+		msg := fmt.Sprintf("Deleted %d for me in %s", len(req.Messages), jid)
 		fmt.Println(msg)
 		writeJSONResult(w, true, msg)
 	})
