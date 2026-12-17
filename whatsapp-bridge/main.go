@@ -430,6 +430,9 @@ func handleMessage(client *whatsmeow.Client, messageStore *MessageStore, msg *ev
 
 	// Extract text content
 	content := extractTextContent(msg.Message)
+	if content == "" {
+		content = extractCardText(msg.Message)
+	}
 
 	media := extractMediaInfo(msg.Message, msg.Info.ID, msg.Info.Timestamp)
 
@@ -677,10 +680,12 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 		duration := time.Duration(req.DurationHours) * time.Hour
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
-		if err := client.SendAppState(ctx, appstate.BuildMute(jid, mute, duration)); err != nil {
-			fmt.Println("Mute failed", jid, err)
-			writeJSONResult(w, false, fmt.Sprintf("Failed to update mute state: %v", err))
-			return
+		for _, chat := range chatAliases(ctx, client, jid) {
+			if err := client.SendAppState(ctx, appstate.BuildMute(chat, mute, duration)); err != nil {
+				fmt.Println("Mute failed", chat, err)
+				writeJSONResult(w, false, fmt.Sprintf("Failed to update mute state: %v", err))
+				return
+			}
 		}
 
 		var msg string
