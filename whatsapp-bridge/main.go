@@ -637,6 +637,8 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port 
 		})
 	})
 
+	registerMarkRead(client, messageStore)
+
 	// Handler for muting/unmuting chats
 	http.HandleFunc("/api/mute", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {

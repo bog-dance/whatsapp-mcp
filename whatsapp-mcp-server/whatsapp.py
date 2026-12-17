@@ -764,5 +764,8 @@ def _post_chat_action(endpoint: str, payload: dict) -> Tuple[bool, str]:
 def mute_chat(recipient: str, mute: bool = True, duration_hours: int = 0) -> Tuple[bool, str]:
     return _post_chat_action("mute", {"recipient": recipient, "mute": mute, "duration_hours": duration_hours})
 
+def mark_read(recipient: str, up_to: int = 0) -> Tuple[bool, str]:
+    return _post_chat_action("mark-read", {"recipient": recipient, "up_to": up_to})
+
 def archive_chat(recipient: str, archive: bool = True) -> Tuple[bool, str]:
     return _post_chat_action("archive", {"recipient": recipient, "archive": archive})

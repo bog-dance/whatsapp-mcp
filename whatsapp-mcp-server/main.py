@@ -14,7 +14,8 @@ from whatsapp import (
     send_audio_message as whatsapp_audio_voice_message,
     download_media as whatsapp_download_media,
     mute_chat as whatsapp_mute_chat,
-    archive_chat as whatsapp_archive_chat
+    archive_chat as whatsapp_archive_chat,
+    mark_read as whatsapp_mark_read
 )
 
 # Initialize FastMCP server
@@ -276,6 +277,21 @@ def archive_chat(recipient: str, archive: bool = True) -> Dict[str, Any]:
         A dictionary containing success status and a status message
     """
     success, status_message = whatsapp_archive_chat(recipient, archive)
+    return {"success": success, "message": status_message}
+
+@mcp.tool()
+def mark_read(recipient: str, up_to: int = 0) -> Dict[str, Any]:
+    """Mark incoming messages of a WhatsApp chat as read. The sender sees the read receipt.
+
+    Args:
+        recipient: Phone number with country code but no + or other symbols, or a JID
+                 (e.g., "123456789@s.whatsapp.net" or a group JID like "123456789@g.us")
+        up_to: Unix seconds of the last message that was read; later ones stay unread. 0 means all stored so far
+
+    Returns:
+        A dictionary containing success status and a status message
+    """
+    success, status_message = whatsapp_mark_read(recipient, up_to)
     return {"success": success, "message": status_message}
 
 if __name__ == "__main__":
