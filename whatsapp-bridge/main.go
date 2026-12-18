@@ -456,6 +456,8 @@ func handleMessage(client *whatsmeow.Client, messageStore *MessageStore, msg *ev
 		return
 	}
 
+	go notifyYobi(client, msg, name, content, media.Type)
+
 	timestamp := msg.Info.Timestamp.Format("2006-01-02 15:04:05")
 	direction := "←"
 	if msg.Info.IsFromMe {
